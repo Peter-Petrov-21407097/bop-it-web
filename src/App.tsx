@@ -166,7 +166,16 @@ useEffect(() => {
       tempoTotalReacao.current += tempoReacao;
       numeroRespostas.current++;
 
-      const novaPontuacao = pontuacao + 1;
+      // Calcular pontos conforme a rapidez da resposta
+      let pontosGanhos = 1;
+
+      if (tempoReacao <= tempoLimite * 0.4) {
+        pontosGanhos = 3;
+      } else if (tempoReacao <= tempoLimite * 0.8) {
+        pontosGanhos = 2;
+      }
+
+      const novaPontuacao = pontuacao + pontosGanhos;
 
       setPontuacao(novaPontuacao);
 
@@ -179,7 +188,7 @@ useEffect(() => {
 
       inicioDesafio.current = Date.now();
 
-      setMensagem("CORRETO! Continua!");
+      setMensagem(`CORRETO! +${pontosGanhos} pontos!`);
     } else {
       terminarJogo("RESPOSTA ERRADA!");
     }
