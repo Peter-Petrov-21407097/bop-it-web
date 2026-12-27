@@ -204,11 +204,53 @@ useEffect(() => {
     return () => clearInterval(intervalo);
   }, [jogoAtivo, tempoLimite, terminarJogo]);
 
-  // Repor classificação inicial
-  function resetarClassificacao() {
-    alert("A reposição da classificação será implementada posteriormente.");
+ // Repor classificação inicial
+async function resetarClassificacao() {
+  const password = window.prompt(
+    "Introduz a password para repor a classificação:"
+  );
+
+  if (password === null) return;
+
+  const { data, error } = await supabase.rpc("reset_scores", {
+    p_password: password,
+  });
+
+  if (error) {
+    console.error("Erro ao repor classificação:", error);
+    alert("Não foi possível repor a classificação.");
+    return;
   }
-  
+
+  if (data !== true) {
+    alert("Password incorreta!");
+    return;
+  }
+
+  const { data: resultados, error: erroLeitura } = await supabase
+    .from("scores")
+    .select("player, score, avg_reaction_ms, rounds")
+    .order("score", { ascending: false })
+    .order("avg_reaction_ms", { ascending: true })
+    .limit(30);
+
+  if (erroLeitura) {
+    console.error("Erro ao atualizar classificação:", erroLeitura);
+    alert("Classificação reposta, mas não foi possível atualizar a página.");
+    return;
+  }
+
+  setClassificacao(
+    resultados.map((item) => ({
+      nome: item.player,
+      pontuacao: item.score,
+      tempo: item.avg_reaction_ms,
+    }))
+  );
+
+  alert("Classificação reposta com sucesso!");
+}
+
   return (
     <div className="app">
 
