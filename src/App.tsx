@@ -1,6 +1,7 @@
-
+import { supabase } from "./supabase";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
+
 
 interface Jogador {
   nome: string;
@@ -8,14 +9,7 @@ interface Jogador {
   tempo: number;
 }
 
-const classificacaoInicial: Jogador[] = [
-  { nome: "Hugo", pontuacao: 485, tempo: 312 },
-  { nome: "Mariana", pontuacao: 462, tempo: 338 },
-  { nome: "Pedro", pontuacao: 430, tempo: 374 },
-  { nome: "Tomás", pontuacao: 398, tempo: 410 },
-];
 
-const CHAVE_CLASSIFICACAO = "bop-it-classificacao";
 const LIMITE_CLASSIFICACAO = 30;
 
 function obterTempo(pontos: number) {
@@ -37,36 +31,38 @@ function obterNovoLed(atual: number) {
   return novoLed;
 }
 
-function carregarClassificacao(): Jogador[] {
-  const dados = localStorage.getItem(CHAVE_CLASSIFICACAO);
-
-  if (dados) {
-    try {
-      const resultados = JSON.parse(dados);
-
-      if (Array.isArray(resultados)) {
-        return resultados;
-      }
-    } catch {
-      console.log("Erro ao carregar a classificação.");
-    }
-  }
-
-  localStorage.setItem(
-    CHAVE_CLASSIFICACAO,
-    JSON.stringify(classificacaoInicial)
-  );
-
-  return [...classificacaoInicial];
-}
-
 function App() {
   const [nome, setNome] = useState("");
   const [jogador, setJogador] = useState("Convidado");
 
-  const [classificacao, setClassificacao] = useState<Jogador[]>(
-    carregarClassificacao
-  );
+  const [classificacao, setClassificacao] = useState<Jogador[]>([]);
+  
+  // Carregar classificação do Supabase
+useEffect(() => {
+  async function carregarClassificacao() {
+    const { data, error } = await supabase
+      .from("scores")
+      .select("player, score, avg_reaction_ms, rounds")
+      .order("score", { ascending: false })
+      .order("avg_reaction_ms", { ascending: true })
+      .limit(30);
+
+    if (error) {
+      console.error("Erro ao carregar classificação:", error);
+      return;
+    }
+
+    const resultados: Jogador[] = data.map((item) => ({
+      nome: item.player,
+      pontuacao: item.score,
+      tempo: item.avg_reaction_ms,
+    }));
+
+    setClassificacao(resultados);
+  }
+
+  carregarClassificacao();
+}, []);
 
   const [ledAtivo, setLedAtivo] = useState(0);
   const [jogoAtivo, setJogoAtivo] = useState(false);
@@ -126,11 +122,6 @@ function App() {
           );
         })
         .slice(0, LIMITE_CLASSIFICACAO);
-
-      localStorage.setItem(
-        CHAVE_CLASSIFICACAO,
-        JSON.stringify(atualizada)
-      );
 
       return atualizada;
     });
@@ -215,22 +206,9 @@ function App() {
 
   // Repor classificação inicial
   function resetarClassificacao() {
-    const confirmar = window.confirm(
-      "Queres realmente repor a classificação inicial? Os resultados atuais serão apagados."
-    );
-
-    if (!confirmar) return;
-
-    const inicial = [...classificacaoInicial];
-
-    setClassificacao(inicial);
-
-    localStorage.setItem(
-      CHAVE_CLASSIFICACAO,
-      JSON.stringify(inicial)
-    );
+    alert("A reposição da classificação será implementada posteriormente.");
   }
-
+  
   return (
     <div className="app">
 
@@ -378,10 +356,10 @@ function App() {
         <section className="classificacao">
 
           <div className="titulo-seccao">
-            <span>ARMAZENAMENTO LOCAL · TOP 30</span>
+            <span>SUPABASE · TOP 30 GLOBAL</span>
             <h2>Classificação</h2>
             <p>
-              Os 30 melhores resultados ficam guardados neste navegador.
+              Os 30 melhores resultados ficam disponíveis para todos os jogadores.
             </p>
           </div>
 
