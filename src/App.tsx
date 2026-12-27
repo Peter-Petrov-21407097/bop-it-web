@@ -92,40 +92,59 @@ useEffect(() => {
   }
 
   // Guardar resultado da partida
-  const guardarResultado = useCallback((pontos: number) => {
-    if (resultadoGuardado.current) return;
+  const guardarResultado = useCallback(async (pontos: number) => {
+  if (resultadoGuardado.current) return;
 
-    resultadoGuardado.current = true;
+  resultadoGuardado.current = true;
 
-    const tempoMedio =
-      numeroRespostas.current > 0
-        ? Math.round(
-            tempoTotalReacao.current / numeroRespostas.current
-          )
-        : 0;
+  const tempoMedio =
+    numeroRespostas.current > 0
+      ? Math.round(
+          tempoTotalReacao.current / numeroRespostas.current
+        )
+      : 0;
 
-    const novoResultado: Jogador = {
-      nome: jogador,
-      pontuacao: pontos,
-      tempo: tempoMedio,
-    };
+  // Guardar o resultado no Supabase
+  const { data, error } = await supabase.rpc("submit_score", {
+    p_player: jogador,
+    p_score: pontos,
+    p_avg_reaction_ms: tempoMedio,
+    p_rounds: numeroRespostas.current,
+  });
 
-    setClassificacao((anterior) => {
-      const atualizada = [...anterior, novoResultado]
-        .sort((a, b) => {
-          if (b.pontuacao !== a.pontuacao) {
-            return b.pontuacao - a.pontuacao;
-          }
+  if (error) {
+    console.error("Erro ao guardar resultado:", error);
+    alert("Não foi possível guardar o resultado na classificação.");
+    return;
+  }
 
-          return (
-            (a.tempo || Infinity) - (b.tempo || Infinity)
-          );
-        })
-        .slice(0, LIMITE_CLASSIFICACAO);
+  if (data !== true) {
+    alert("O resultado não foi aceite.");
+    return;
+  }
 
-      return atualizada;
-    });
-  }, [jogador]);
+  // Atualizar a classificação a partir do Supabase
+  const { data: resultados, error: erroLeitura } = await supabase
+    .from("scores")
+    .select("player, score, avg_reaction_ms, rounds")
+    .order("score", { ascending: false })
+    .order("avg_reaction_ms", { ascending: true })
+    .limit(LIMITE_CLASSIFICACAO);
+
+  if (erroLeitura) {
+    console.error("Erro ao atualizar classificação:", erroLeitura);
+    alert("Resultado guardado, mas não foi possível atualizar a classificação.");
+    return;
+  }
+
+  setClassificacao(
+    resultados.map((item) => ({
+      nome: item.player,
+      pontuacao: item.score,
+      tempo: item.avg_reaction_ms,
+    }))
+  );
+}, [jogador]);
 
   // Iniciar jogo
   function iniciarJogo() {
