@@ -311,3 +311,21 @@ footer {
   cursor: pointer;
 }
 
+
+.botao-reset {
+  margin-top: 22px;
+  padding: 10px 18px;
+  background: transparent;
+  color: #777;
+  border: 1px solid #ccc;
+  border-radius: 20px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.botao-reset:hover {
+  background: #eeeeea;
+  color: #292929;
+  border-color: #999;
+}
+

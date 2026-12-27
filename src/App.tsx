@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 
 interface Jogador {
@@ -14,6 +14,9 @@ const classificacaoInicial: Jogador[] = [
   { nome: "Pedro", pontuacao: 430, tempo: 374 },
   { nome: "Tomás", pontuacao: 398, tempo: 410 },
 ];
+
+const CHAVE_CLASSIFICACAO = "bop-it-classificacao";
+const LIMITE_CLASSIFICACAO = 30;
 
 function obterTempo(pontos: number) {
   if (pontos < 5) return 5000;
@@ -34,12 +37,35 @@ function obterNovoLed(atual: number) {
   return novoLed;
 }
 
+function carregarClassificacao(): Jogador[] {
+  const dados = localStorage.getItem(CHAVE_CLASSIFICACAO);
+
+  if (dados) {
+    try {
+      const resultados = JSON.parse(dados);
+
+      if (Array.isArray(resultados)) {
+        return resultados;
+      }
+    } catch {
+      console.log("Erro ao carregar a classificação.");
+    }
+  }
+
+  localStorage.setItem(
+    CHAVE_CLASSIFICACAO,
+    JSON.stringify(classificacaoInicial)
+  );
+
+  return [...classificacaoInicial];
+}
+
 function App() {
   const [nome, setNome] = useState("");
   const [jogador, setJogador] = useState("Convidado");
 
-  const [classificacao] = useState<Jogador[]>(
-    classificacaoInicial
+  const [classificacao, setClassificacao] = useState<Jogador[]>(
+    carregarClassificacao
   );
 
   const [ledAtivo, setLedAtivo] = useState(0);
@@ -54,6 +80,9 @@ function App() {
   );
 
   const inicioDesafio = useRef(0);
+  const tempoTotalReacao = useRef(0);
+  const numeroRespostas = useRef(0);
+  const resultadoGuardado = useRef(false);
 
   // Registar jogador
   function registarJogador() {
@@ -66,6 +95,47 @@ function App() {
     setNome("");
   }
 
+  // Guardar resultado da partida
+  const guardarResultado = useCallback((pontos: number) => {
+    if (resultadoGuardado.current) return;
+
+    resultadoGuardado.current = true;
+
+    const tempoMedio =
+      numeroRespostas.current > 0
+        ? Math.round(
+            tempoTotalReacao.current / numeroRespostas.current
+          )
+        : 0;
+
+    const novoResultado: Jogador = {
+      nome: jogador,
+      pontuacao: pontos,
+      tempo: tempoMedio,
+    };
+
+    setClassificacao((anterior) => {
+      const atualizada = [...anterior, novoResultado]
+        .sort((a, b) => {
+          if (b.pontuacao !== a.pontuacao) {
+            return b.pontuacao - a.pontuacao;
+          }
+
+          return (
+            (a.tempo || Infinity) - (b.tempo || Infinity)
+          );
+        })
+        .slice(0, LIMITE_CLASSIFICACAO);
+
+      localStorage.setItem(
+        CHAVE_CLASSIFICACAO,
+        JSON.stringify(atualizada)
+      );
+
+      return atualizada;
+    });
+  }, [jogador]);
+
   // Iniciar jogo
   function iniciarJogo() {
     const primeiroLed = Math.floor(Math.random() * 6) + 1;
@@ -73,6 +143,10 @@ function App() {
     setPontuacao(0);
     setTempoLimite(5000);
     setTempoRestante(5000);
+
+    tempoTotalReacao.current = 0;
+    numeroRespostas.current = 0;
+    resultadoGuardado.current = false;
 
     setLedAtivo(primeiroLed);
     setMensagem("Encontra o LED aceso!");
@@ -83,17 +157,24 @@ function App() {
   }
 
   // Terminar jogo
-  function terminarJogo(texto: string) {
+  const terminarJogo = useCallback((texto: string) => {
     setJogoAtivo(false);
     setLedAtivo(0);
     setMensagem(texto);
-  }
+
+    guardarResultado(pontuacao);
+  }, [guardarResultado, pontuacao]);
 
   // Clicar num dos seis LEDs
   function clicarLed(numero: number) {
     if (!jogoAtivo) return;
 
     if (numero === ledAtivo) {
+      const tempoReacao = Date.now() - inicioDesafio.current;
+
+      tempoTotalReacao.current += tempoReacao;
+      numeroRespostas.current++;
+
       const novaPontuacao = pontuacao + 1;
 
       setPontuacao(novaPontuacao);
@@ -130,7 +211,25 @@ function App() {
     }, 50);
 
     return () => clearInterval(intervalo);
-  }, [jogoAtivo, tempoLimite]);
+  }, [jogoAtivo, tempoLimite, terminarJogo]);
+
+  // Repor classificação inicial
+  function resetarClassificacao() {
+    const confirmar = window.confirm(
+      "Queres realmente repor a classificação inicial? Os resultados atuais serão apagados."
+    );
+
+    if (!confirmar) return;
+
+    const inicial = [...classificacaoInicial];
+
+    setClassificacao(inicial);
+
+    localStorage.setItem(
+      CHAVE_CLASSIFICACAO,
+      JSON.stringify(inicial)
+    );
+  }
 
   return (
     <div className="app">
@@ -279,10 +378,10 @@ function App() {
         <section className="classificacao">
 
           <div className="titulo-seccao">
-            <span>ARMAZENAMENTO LOCAL · DADOS DE TESTE</span>
+            <span>ARMAZENAMENTO LOCAL · TOP 30</span>
             <h2>Classificação</h2>
             <p>
-              Resultados de exemplo dos jogadores.
+              Os 30 melhores resultados ficam guardados neste navegador.
             </p>
           </div>
 
@@ -298,15 +397,24 @@ function App() {
 
             <tbody>
               {classificacao.map((item, index) => (
-                <tr key={item.nome}>
+                <tr key={`${item.nome}-${index}`}>
                   <td>{index + 1}</td>
                   <td>{item.nome}</td>
                   <td>{item.pontuacao} pts</td>
-                  <td>{item.tempo} ms</td>
+                  <td>
+                    {item.tempo > 0 ? `${item.tempo} ms` : "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          <button
+            className="botao-reset"
+            onClick={resetarClassificacao}
+          >
+            Repor classificação inicial
+          </button>
 
         </section>
 
