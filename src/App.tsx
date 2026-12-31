@@ -1,7 +1,7 @@
+
 import { supabase } from "./supabase";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
-
 
 interface Jogador {
   nome: string;
@@ -16,6 +16,10 @@ interface PortaSerial {
 
 interface SerialAPI {
   requestPort: () => Promise<PortaSerial>;
+}
+
+interface EventoBotao {
+  button: number;
 }
 
 const LIMITE_CLASSIFICACAO = 30;
@@ -44,36 +48,16 @@ function App() {
   const [jogador, setJogador] = useState("Convidado");
 
   const [classificacao, setClassificacao] = useState<Jogador[]>([]);
+
   const [espLigada, setEspLigada] = useState(false);
   const [estadoSerial, setEstadoSerial] = useState("ESP32 desligada");
+
+  const [estadoRealtime, setEstadoRealtime] = useState(
+    "A ligar ao Supabase..."
+  );
+
   const clicarLedRef = useRef<(numero: number) => void>(() => {});
-  
-  // Carregar classificação do Supabase
-useEffect(() => {
-  async function carregarClassificacao() {
-    const { data, error } = await supabase
-      .from("scores")
-      .select("player, score, avg_reaction_ms, rounds")
-      .order("score", { ascending: false })
-      .order("avg_reaction_ms", { ascending: true })
-      .limit(30);
-
-    if (error) {
-      console.error("Erro ao carregar classificação:", error);
-      return;
-    }
-
-    const resultados: Jogador[] = data.map((item) => ({
-      nome: item.player,
-      pontuacao: item.score,
-      tempo: item.avg_reaction_ms,
-    }));
-
-    setClassificacao(resultados);
-  }
-
-  carregarClassificacao();
-}, []);
+  const usbLigadaRef = useRef(false);
 
   const [ledAtivo, setLedAtivo] = useState(0);
   const [jogoAtivo, setJogoAtivo] = useState(false);
@@ -91,6 +75,33 @@ useEffect(() => {
   const numeroRespostas = useRef(0);
   const resultadoGuardado = useRef(false);
 
+  // Carregar classificacao do Supabase
+  useEffect(() => {
+    async function carregarClassificacao() {
+      const { data, error } = await supabase
+        .from("scores")
+        .select("player, score, avg_reaction_ms, rounds")
+        .order("score", { ascending: false })
+        .order("avg_reaction_ms", { ascending: true })
+        .limit(LIMITE_CLASSIFICACAO);
+
+      if (error) {
+        console.error("Erro ao carregar classificacao:", error);
+        return;
+      }
+
+      const resultados: Jogador[] = data.map((item) => ({
+        nome: item.player,
+        pontuacao: item.score,
+        tempo: item.avg_reaction_ms,
+      }));
+
+      setClassificacao(resultados);
+    }
+
+    carregarClassificacao();
+  }, []);
+
   // Registar jogador
   function registarJogador() {
     if (nome.trim() === "") {
@@ -104,58 +115,56 @@ useEffect(() => {
 
   // Guardar resultado da partida
   const guardarResultado = useCallback(async (pontos: number) => {
-  if (resultadoGuardado.current) return;
+    if (resultadoGuardado.current) return;
 
-  resultadoGuardado.current = true;
+    resultadoGuardado.current = true;
 
-  const tempoMedio =
-    numeroRespostas.current > 0
-      ? Math.round(
-          tempoTotalReacao.current / numeroRespostas.current
-        )
-      : 0;
+    const tempoMedio =
+      numeroRespostas.current > 0
+        ? Math.round(
+            tempoTotalReacao.current / numeroRespostas.current
+          )
+        : 0;
 
-  // Guardar o resultado no Supabase
-  const { data, error } = await supabase.rpc("submit_score", {
-    p_player: jogador,
-    p_score: pontos,
-    p_avg_reaction_ms: tempoMedio,
-    p_rounds: numeroRespostas.current,
-  });
+    const { data, error } = await supabase.rpc("submit_score", {
+      p_player: jogador,
+      p_score: pontos,
+      p_avg_reaction_ms: tempoMedio,
+      p_rounds: numeroRespostas.current,
+    });
 
-  if (error) {
-    console.error("Erro ao guardar resultado:", error);
-    alert("Não foi possível guardar o resultado na classificação.");
-    return;
-  }
+    if (error) {
+      console.error("Erro ao guardar resultado:", error);
+      alert("Não foi possível guardar o resultado na classificação.");
+      return;
+    }
 
-  if (data !== true) {
-    alert("O resultado não foi aceite.");
-    return;
-  }
+    if (data !== true) {
+      alert("O resultado não foi aceite.");
+      return;
+    }
 
-  // Atualizar a classificação a partir do Supabase
-  const { data: resultados, error: erroLeitura } = await supabase
-    .from("scores")
-    .select("player, score, avg_reaction_ms, rounds")
-    .order("score", { ascending: false })
-    .order("avg_reaction_ms", { ascending: true })
-    .limit(LIMITE_CLASSIFICACAO);
+    const { data: resultados, error: erroLeitura } = await supabase
+      .from("scores")
+      .select("player, score, avg_reaction_ms, rounds")
+      .order("score", { ascending: false })
+      .order("avg_reaction_ms", { ascending: true })
+      .limit(LIMITE_CLASSIFICACAO);
 
-  if (erroLeitura) {
-    console.error("Erro ao atualizar classificação:", erroLeitura);
-    alert("Resultado guardado, mas não foi possível atualizar a classificação.");
-    return;
-  }
+    if (erroLeitura) {
+      console.error("Erro ao atualizar classificação:", erroLeitura);
+      alert("Resultado guardado, mas não foi possível atualizar a classificação.");
+      return;
+    }
 
-  setClassificacao(
-    resultados.map((item) => ({
-      nome: item.player,
-      pontuacao: item.score,
-      tempo: item.avg_reaction_ms,
-    }))
-  );
-}, [jogador]);
+    setClassificacao(
+      resultados.map((item) => ({
+        nome: item.player,
+        pontuacao: item.score,
+        tempo: item.avg_reaction_ms,
+      }))
+    );
+  }, [jogador]);
 
   // Iniciar jogo
   function iniciarJogo() {
@@ -196,7 +205,6 @@ useEffect(() => {
       tempoTotalReacao.current += tempoReacao;
       numeroRespostas.current++;
 
-      // Calcular pontos conforme a rapidez da resposta
       let pontosGanhos = 1;
 
       if (tempoReacao <= tempoLimite * 0.4) {
@@ -226,72 +234,126 @@ useEffect(() => {
 
   clicarLedRef.current = clicarLed;
 
+  // Receber eventos dos botoes atraves do Supabase Realtime
+  useEffect(() => {
+    const canal = supabase.channel("bop-it", {
+      config: {
+        private: false,
+      },
+    });
+
+    canal
+      .on(
+        "broadcast",
+        { event: "button_pressed" },
+        (mensagem) => {
+          const dados = mensagem.payload as EventoBotao;
+          const numero = Number(dados?.button);
+
+          if (!Number.isInteger(numero) || numero < 1 || numero > 5) {
+            return;
+          }
+
+          // Se o USB estiver ligado, ignorar eventos Wi-Fi
+          if (usbLigadaRef.current) {
+            return;
+          }
+
+          console.log(`Botao ${numero} recebido por Wi-Fi`);
+
+          clicarLedRef.current(numero);
+        }
+      )
+      .subscribe((estado) => {
+        if (estado === "SUBSCRIBED") {
+          setEstadoRealtime("Supabase Realtime ligado");
+          console.log("Ligacao Supabase Realtime estabelecida!");
+        } else if (estado === "CHANNEL_ERROR") {
+          setEstadoRealtime("Erro no Supabase Realtime");
+          console.error("Erro no canal Supabase Realtime");
+        } else if (estado === "TIMED_OUT") {
+          setEstadoRealtime("Tempo esgotado na ligacao Wi-Fi");
+        } else if (estado === "CLOSED") {
+          setEstadoRealtime("Supabase Realtime desligado");
+        }
+      });
+
+    return () => {
+      supabase.removeChannel(canal);
+    };
+  }, []);
+
+  // Comunicar com a ESP32 atraves de USB
   async function ligarESP32() {
-  try {
-    const serial = (navigator as Navigator & {
-      serial?: SerialAPI;
-    }).serial;
-
-    if (!serial) {
-      alert("Utiliza o Google Chrome ou Microsoft Edge para ligar a ESP32.");
-      return;
-    }
-
-    setEstadoSerial("A aguardar autorização...");
-
-    const port = await serial.requestPort();
-
-    await port.open({ baudRate: 115200 });
-
-    if (!port.readable) {
-      throw new Error("Não foi possível abrir a comunicação Serial.");
-    }
-
-    setEspLigada(true);
-    setEstadoSerial("ESP32 ligada");
-
-    const reader = port.readable.getReader();
-    const decoder = new TextDecoder();
-
-    let buffer = "";
-
     try {
-      while (true) {
-        const { value, done } = await reader.read();
+      const serial = (navigator as Navigator & {
+        serial?: SerialAPI;
+      }).serial;
 
-        if (done) break;
+      if (!serial) {
+        alert("Utiliza o Google Chrome ou Microsoft Edge para ligar a ESP32.");
+        return;
+      }
 
-        if (value) {
-          buffer += decoder.decode(value, { stream: true });
+      setEstadoSerial("A aguardar autorização...");
 
-          const linhas = buffer.split(/\r?\n/);
-          buffer = linhas.pop() ?? "";
+      const port = await serial.requestPort();
 
-          for (const linha of linhas) {
-            const comando = linha.trim();
+      await port.open({ baudRate: 115200 });
 
-            const correspondencia = comando.match(/^B([1-5])$/);
+      if (!port.readable) {
+        throw new Error("Não foi possível abrir a comunicação Serial.");
+      }
 
-            if (correspondencia) {
-              const numero = Number(correspondencia[1]);
+      usbLigadaRef.current = true;
+      setEspLigada(true);
+      setEstadoSerial("ESP32 ligada por USB");
 
-              clicarLedRef.current(numero);
+      const reader = port.readable.getReader();
+      const decoder = new TextDecoder();
+
+      let buffer = "";
+
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+
+          if (done) break;
+
+          if (value) {
+            buffer += decoder.decode(value, { stream: true });
+
+            const linhas = buffer.split(/\r?\n/);
+            buffer = linhas.pop() ?? "";
+
+            for (const linha of linhas) {
+              const comando = linha.trim();
+
+              const correspondencia = comando.match(/^B([1-5])$/);
+
+              if (correspondencia) {
+                const numero = Number(correspondencia[1]);
+
+                clicarLedRef.current(numero);
+              }
             }
           }
         }
-      }
-    } finally {
-      reader.releaseLock();
-      setEspLigada(false);
-      setEstadoSerial("ESP32 desligada");
-    }
+      } finally {
+        reader.releaseLock();
 
-  } catch (erro) {
-    console.error("Erro na comunicação com a ESP32:", erro);
-    setEspLigada(false);
-    setEstadoSerial("Erro na ligação à ESP32");
+        usbLigadaRef.current = false;
+        setEspLigada(false);
+        setEstadoSerial("ESP32 desligada");
+      }
+    } catch (erro) {
+      console.error("Erro na comunicação com a ESP32:", erro);
+
+      usbLigadaRef.current = false;
+      setEspLigada(false);
+      setEstadoSerial("Erro na ligação à ESP32");
+    }
   }
-}
 
   // Controlar temporizador
   useEffect(() => {
@@ -312,52 +374,52 @@ useEffect(() => {
     return () => clearInterval(intervalo);
   }, [jogoAtivo, tempoLimite, terminarJogo]);
 
- // Repor classificação inicial
-async function resetarClassificacao() {
-  const password = window.prompt(
-    "Introduz a password para repor a classificação:"
-  );
+  // Repor classificacao inicial
+  async function resetarClassificacao() {
+    const password = window.prompt(
+      "Introduz a password para repor a classificação:"
+    );
 
-  if (password === null) return;
+    if (password === null) return;
 
-  const { data, error } = await supabase.rpc("reset_scores", {
-    p_password: password,
-  });
+    const { data, error } = await supabase.rpc("reset_scores", {
+      p_password: password,
+    });
 
-  if (error) {
-    console.error("Erro ao repor classificação:", error);
-    alert("Não foi possível repor a classificação.");
-    return;
+    if (error) {
+      console.error("Erro ao repor classificação:", error);
+      alert("Não foi possível repor a classificação.");
+      return;
+    }
+
+    if (data !== true) {
+      alert("Password incorreta!");
+      return;
+    }
+
+    const { data: resultados, error: erroLeitura } = await supabase
+      .from("scores")
+      .select("player, score, avg_reaction_ms, rounds")
+      .order("score", { ascending: false })
+      .order("avg_reaction_ms", { ascending: true })
+      .limit(LIMITE_CLASSIFICACAO);
+
+    if (erroLeitura) {
+      console.error("Erro ao atualizar classificação:", erroLeitura);
+      alert("Classificação reposta, mas não foi possível atualizar a página.");
+      return;
+    }
+
+    setClassificacao(
+      resultados.map((item) => ({
+        nome: item.player,
+        pontuacao: item.score,
+        tempo: item.avg_reaction_ms,
+      }))
+    );
+
+    alert("Classificação reposta com sucesso!");
   }
-
-  if (data !== true) {
-    alert("Password incorreta!");
-    return;
-  }
-
-  const { data: resultados, error: erroLeitura } = await supabase
-    .from("scores")
-    .select("player, score, avg_reaction_ms, rounds")
-    .order("score", { ascending: false })
-    .order("avg_reaction_ms", { ascending: true })
-    .limit(30);
-
-  if (erroLeitura) {
-    console.error("Erro ao atualizar classificação:", erroLeitura);
-    alert("Classificação reposta, mas não foi possível atualizar a página.");
-    return;
-  }
-
-  setClassificacao(
-    resultados.map((item) => ({
-      nome: item.player,
-      pontuacao: item.score,
-      tempo: item.avg_reaction_ms,
-    }))
-  );
-
-  alert("Classificação reposta com sucesso!");
-}
 
   return (
     <div className="app">
@@ -371,6 +433,9 @@ async function resetarClassificacao() {
         <div className="estado-ligacao">
           <span className="ponto-verde"></span>
           {estadoSerial}
+          <br />
+          <span className="ponto-verde"></span>
+          {estadoRealtime}
         </div>
       </header>
 
@@ -425,11 +490,11 @@ async function resetarClassificacao() {
           </div>
 
           <button
-  onClick={ligarESP32}
-  disabled={espLigada}
->
-  {espLigada ? "ESP32 ligada" : "Ligar ESP32"}
-</button>
+            onClick={ligarESP32}
+            disabled={espLigada}
+          >
+            {espLigada ? "ESP32 ligada por USB" : "Ligar ESP32 por USB"}
+          </button>
 
           <div className="painel-jogo">
 
