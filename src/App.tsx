@@ -9,6 +9,14 @@ interface Jogador {
   tempo: number;
 }
 
+interface PortaSerial {
+  readable: ReadableStream<Uint8Array> | null;
+  open: (options: { baudRate: number }) => Promise<void>;
+}
+
+interface SerialAPI {
+  requestPort: () => Promise<PortaSerial>;
+}
 
 const LIMITE_CLASSIFICACAO = 30;
 
@@ -25,7 +33,7 @@ function obterNovoLed(atual: number) {
   let novoLed = atual;
 
   while (novoLed === atual) {
-    novoLed = Math.floor(Math.random() * 6) + 1;
+    novoLed = Math.floor(Math.random() * 5) + 1;
   }
 
   return novoLed;
@@ -36,6 +44,9 @@ function App() {
   const [jogador, setJogador] = useState("Convidado");
 
   const [classificacao, setClassificacao] = useState<Jogador[]>([]);
+  const [espLigada, setEspLigada] = useState(false);
+  const [estadoSerial, setEstadoSerial] = useState("ESP32 desligada");
+  const clicarLedRef = useRef<(numero: number) => void>(() => {});
   
   // Carregar classificação do Supabase
 useEffect(() => {
@@ -148,7 +159,7 @@ useEffect(() => {
 
   // Iniciar jogo
   function iniciarJogo() {
-    const primeiroLed = Math.floor(Math.random() * 6) + 1;
+    const primeiroLed = Math.floor(Math.random() * 5) + 1;
 
     setPontuacao(0);
     setTempoLimite(5000);
@@ -175,7 +186,7 @@ useEffect(() => {
     guardarResultado(pontuacao);
   }, [guardarResultado, pontuacao]);
 
-  // Clicar num dos seis LEDs
+  // Clicar num dos cinco LEDs
   function clicarLed(numero: number) {
     if (!jogoAtivo) return;
 
@@ -212,6 +223,73 @@ useEffect(() => {
       terminarJogo("RESPOSTA ERRADA!");
     }
   }
+
+  clicarLedRef.current = clicarLed;
+
+  async function ligarESP32() {
+  try {
+    const serial = (navigator as Navigator & {
+      serial?: SerialAPI;
+    }).serial;
+
+    if (!serial) {
+      alert("Utiliza o Google Chrome ou Microsoft Edge para ligar a ESP32.");
+      return;
+    }
+
+    setEstadoSerial("A aguardar autorização...");
+
+    const port = await serial.requestPort();
+
+    await port.open({ baudRate: 115200 });
+
+    if (!port.readable) {
+      throw new Error("Não foi possível abrir a comunicação Serial.");
+    }
+
+    setEspLigada(true);
+    setEstadoSerial("ESP32 ligada");
+
+    const reader = port.readable.getReader();
+    const decoder = new TextDecoder();
+
+    let buffer = "";
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+
+        if (done) break;
+
+        if (value) {
+          buffer += decoder.decode(value, { stream: true });
+
+          const linhas = buffer.split(/\r?\n/);
+          buffer = linhas.pop() ?? "";
+
+          for (const linha of linhas) {
+            const comando = linha.trim();
+
+            const correspondencia = comando.match(/^B([1-5])$/);
+
+            if (correspondencia) {
+              const numero = Number(correspondencia[1]);
+
+              clicarLedRef.current(numero);
+            }
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+  } catch (erro) {
+    console.error("Erro na comunicação com a ESP32:", erro);
+    setEspLigada(false);
+    setEstadoSerial("Erro na ligação à ESP32");
+  }
+}
 
   // Controlar temporizador
   useEffect(() => {
@@ -290,7 +368,7 @@ async function resetarClassificacao() {
 
         <div className="estado-ligacao">
           <span className="ponto-verde"></span>
-          Simulador ativo
+          {estadoSerial}
         </div>
       </header>
 
@@ -338,11 +416,18 @@ async function resetarClassificacao() {
 
           <div className="titulo-seccao">
             <span>JOGO BOP IT · SIMULAÇÃO</span>
-            <h2>Controlo dos seis LEDs</h2>
+            <h2>Controlo dos cinco LEDs</h2>
             <p>
               Carrega no LED aceso antes que o tempo termine.
             </p>
           </div>
+
+          <button
+  onClick={ligarESP32}
+  disabled={espLigada}
+>
+  {espLigada ? "ESP32 ligada" : "Ligar ESP32"}
+</button>
 
           <div className="painel-jogo">
 
@@ -390,7 +475,7 @@ async function resetarClassificacao() {
 
           <div className="leds">
 
-            {Array.from({ length: 6 }, (_, index) => {
+            {Array.from({ length: 5 }, (_, index) => {
               const numero = index + 1;
 
               return (
