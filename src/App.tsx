@@ -282,6 +282,8 @@ useEffect(() => {
       }
     } finally {
       reader.releaseLock();
+      setEspLigada(false);
+      setEstadoSerial("ESP32 desligada");
     }
 
   } catch (erro) {
