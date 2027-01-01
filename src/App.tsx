@@ -1,4 +1,3 @@
-
 import { supabase } from "./supabase";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
@@ -232,10 +231,13 @@ function App() {
     }
   }
 
+  // Manter a função de jogo atualizada para os eventos recebidos
   clicarLedRef.current = clicarLed;
 
   // Receber eventos dos botoes atraves do Supabase Realtime
   useEffect(() => {
+    console.log("A iniciar ligação ao Supabase Realtime...");
+
     const canal = supabase.channel("bop-it", {
       config: {
         private: false,
@@ -247,32 +249,39 @@ function App() {
         "broadcast",
         { event: "button_pressed" },
         (mensagem) => {
+          console.log("EVENTO RECEBIDO:", mensagem);
+
           const dados = mensagem.payload as EventoBotao;
           const numero = Number(dados?.button);
 
           if (!Number.isInteger(numero) || numero < 1 || numero > 5) {
+            console.log("Número de botão inválido:", numero);
             return;
           }
 
-          // Se o USB estiver ligado, ignorar eventos Wi-Fi
           if (usbLigadaRef.current) {
+            console.log("Evento ignorado porque o USB está ligado.");
             return;
           }
 
-          console.log(`Botao ${numero} recebido por Wi-Fi`);
+          console.log(`Botão ${numero} recebido por Wi-Fi`);
 
           clicarLedRef.current(numero);
         }
       )
-      .subscribe((estado) => {
+      .subscribe((estado, erro) => {
+        console.log("Estado do Supabase Realtime:", estado);
+
+        if (erro) {
+          console.error("Erro detalhado do Realtime:", erro);
+        }
+
         if (estado === "SUBSCRIBED") {
           setEstadoRealtime("Supabase Realtime ligado");
-          console.log("Ligacao Supabase Realtime estabelecida!");
         } else if (estado === "CHANNEL_ERROR") {
           setEstadoRealtime("Erro no Supabase Realtime");
-          console.error("Erro no canal Supabase Realtime");
         } else if (estado === "TIMED_OUT") {
-          setEstadoRealtime("Tempo esgotado na ligacao Wi-Fi");
+          setEstadoRealtime("Tempo esgotado na ligação Wi-Fi");
         } else if (estado === "CLOSED") {
           setEstadoRealtime("Supabase Realtime desligado");
         }
