@@ -24,12 +24,12 @@ interface EventoBotao {
 const LIMITE_CLASSIFICACAO = 30;
 
 function obterTempo(pontos: number) {
-  if (pontos < 5) return 5000;
-  if (pontos < 10) return 4000;
-  if (pontos < 15) return 3000;
-  if (pontos < 20) return 2500;
+  if (pontos < 5) return 7000;
+  if (pontos < 10) return 6000;
+  if (pontos < 15) return 5000;
+  if (pontos < 20) return 4000;
 
-  return 2000;
+  return 3500;
 }
 
 function obterNovoLed(atual: number) {
@@ -62,8 +62,8 @@ function App() {
   const [jogoAtivo, setJogoAtivo] = useState(false);
 
   const [pontuacao, setPontuacao] = useState(0);
-  const [tempoLimite, setTempoLimite] = useState(5000);
-  const [tempoRestante, setTempoRestante] = useState(5000);
+  const [tempoLimite, setTempoLimite] = useState(7000);
+  const [tempoRestante, setTempoRestante] = useState(7000);
 
   const [mensagem, setMensagem] = useState(
     "Pronto para jogar?"
@@ -170,8 +170,8 @@ function App() {
     const primeiroLed = Math.floor(Math.random() * 5) + 1;
 
     setPontuacao(0);
-    setTempoLimite(5000);
-    setTempoRestante(5000);
+    setTempoLimite(7000);
+    setTempoRestante(7000);
 
     tempoTotalReacao.current = 0;
     numeroRespostas.current = 0;
